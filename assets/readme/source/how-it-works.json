@@ -1,0 +1,142 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How cubrid-xref works",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "how-it-works.html",
+    "repository": {
+      "url": "https://github.com/vimkim/cubrid-xref.git",
+      "provider": "github",
+      "revision": "5f055217a31e3aff1b3187919439cd74682a5dbf"
+    },
+    "legend": {
+      "entries": {
+        "frontend": { "label": "CLI entry" },
+        "backend": { "label": "Resolver" },
+        "database": { "label": "SQLite cache" },
+        "external": { "label": "GitHub / JIRA" },
+        "security": { "label": "Guards & exits" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "cli", "label": "CLI & Output" },
+    { "id": "core", "label": "Resolver & Cache" },
+    { "id": "upstream", "label": "Upstream APIs & Guards", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "input", "label": "1. Parse & Cache", "fromCol": 0, "toCol": 1 },
+    { "id": "fetch", "label": "2. Parallel Lookup", "fromCol": 2, "toCol": 2, "variant": "emphasis" },
+    { "id": "bundle", "label": "3. Bundle & Emit", "fromCol": 3, "toCol": 4, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "cli_parse",
+    "cache_check",
+    "upstream_fetch",
+    "bundle_store",
+    "output_emit"
+  ],
+  "nodes": [
+    {
+      "id": "cli_parse",
+      "lane": "cli",
+      "col": 0,
+      "type": "frontend",
+      "label": "Parse Target",
+      "sublabel": "PR URL/num or CBRD key",
+      "sources": [
+        { "path": "src/cubrid_xref/cli.py", "line": 268, "end_line": 395 },
+        { "path": "src/cubrid_xref/parse.py", "line": 159, "end_line": 265 }
+      ]
+    },
+    {
+      "id": "cache_check",
+      "lane": "core",
+      "col": 1,
+      "type": "database",
+      "label": "SQLite WAL Cache",
+      "sublabel": "24h TTL, 0700/0600 perms",
+      "sources": [
+        { "path": "src/cubrid_xref/cache.py", "line": 36, "end_line": 139 }
+      ]
+    },
+    {
+      "id": "upstream_fetch",
+      "lane": "upstream",
+      "col": 2,
+      "type": "external",
+      "label": "GitHub & JIRA APIs",
+      "sublabel": "engine + tc/pr-N + issue",
+      "sources": [
+        { "path": "src/cubrid_xref/clients.py", "line": 35, "end_line": 262 },
+        { "path": "src/cubrid_xref/resolver.py", "line": 192, "end_line": 215 },
+        { "path": "src/cubrid_xref/resolver.py", "line": 420, "end_line": 450 }
+      ]
+    },
+    {
+      "id": "bundle_store",
+      "lane": "core",
+      "col": 3,
+      "type": "backend",
+      "label": "Bundle & Cross-Cache",
+      "sublabel": "engine + tc-priv + tc-pub",
+      "sources": [
+        { "path": "src/cubrid_xref/resolver.py", "line": 589, "end_line": 642 },
+        { "path": "src/cubrid_xref/cache.py", "line": 151, "end_line": 186 }
+      ]
+    },
+    {
+      "id": "output_emit",
+      "lane": "cli",
+      "col": 4,
+      "type": "frontend",
+      "label": "Format Output",
+      "sublabel": "human / --json / --plain",
+      "sources": [
+        { "path": "src/cubrid_xref/formatters.py", "line": 37, "end_line": 68 },
+        { "path": "src/cubrid_xref/formatters.py", "line": 489, "end_line": 517 }
+      ]
+    },
+    {
+      "id": "error_guard",
+      "lane": "upstream",
+      "col": 3,
+      "type": "security",
+      "label": "Degraded / Exits",
+      "sublabel": "skip cache; exit 1/2/75/78",
+      "sources": [
+        { "path": "src/cubrid_xref/cli.py", "line": 457, "end_line": 472 },
+        { "path": "src/cubrid_xref/resolver.py", "line": 612, "end_line": 615 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "parse-to-cache", "from": "cli_parse", "to": "cache_check", "label": "unless --no-cache", "variant": "emphasis" },
+    { "id": "cache-to-emit", "from": "cache_check", "to": "output_emit", "label": "hit / --cache-only", "variant": "dashed" },
+    { "id": "cache-to-fetch", "from": "cache_check", "to": "upstream_fetch", "label": "miss or --refresh", "variant": "emphasis" },
+    { "id": "fetch-to-bundle", "from": "upstream_fetch", "to": "bundle_store", "label": "thread pool results", "variant": "emphasis" },
+    { "id": "bundle-to-emit", "from": "bundle_store", "to": "output_emit", "label": "write cache + emit", "variant": "emphasis" },
+    { "id": "fetch-to-guard", "from": "upstream_fetch", "to": "error_guard", "label": "warning / error", "variant": "security", "role": "error" },
+    { "id": "bundle-to-guard", "from": "bundle_store", "to": "error_guard", "label": "no cache on warn", "variant": "security", "role": "branch" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Cross-Population Cache",
+      "items": [
+        "JIRA lookups also store single-issue PR cache entries",
+        "Private TC PR titles stay in 0700 dir / 0600 SQLite WAL"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Graceful Degradation",
+      "items": [
+        "Warnings suppress cache writes so partial data is never pinned",
+        "Exit codes: 0 ok, 1 miss, 2 usage, 75 retry, 78 auth"
+      ]
+    }
+  ]
+}
